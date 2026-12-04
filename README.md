@@ -6,6 +6,23 @@ DeliveryFlowは、配達員の「勤務開始 → オファー確認 → 受諾 
 
 基本機能は自分のPC内で無料で動かせます。任意のAI振り返りは、課金設定のないGemini APIのFree Tierを確認した場合だけ利用します。普段の開発にはSQLite、本番に近い確認にはDocker ComposeとPostgreSQLを使います。
 
+[ローカル起動](#まず動かす) · [デモ手順](docs/demo.md) · [アーキテクチャ](docs/architecture.md)
+
+## 画面と操作の流れ
+
+```mermaid
+flowchart LR
+    start[勤務開始] --> offer[オファー確認]
+    offer --> accept[受諾]
+    accept --> pickup[荷物受取]
+    pickup --> complete[配達完了]
+    complete --> summary[退勤サマリー]
+```
+
+<img src="docs/images/deliveryflow-demo.png" width="640" alt="左は受取場所・配達先・報酬を確認して受諾する画面。右は退勤後に稼働時間・配達件数・獲得ポイントを確認する画面。">
+
+*左はオファー確認、右は退勤サマリーです。京都のデモデータを使い、地図の通信を停止して撮影しました。*
+
 ## 設計上の特徴
 
 完成画面では、京都中心部の実地図を全面に表示し、その上にスマートフォン向けの4段階ボトムシートを重ねています。配達員は登録、勤務開始、オファー確認、受諾、荷物受取、配達完了、退勤サマリーまでを1つの画面で試せます。
