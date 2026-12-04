@@ -38,7 +38,7 @@
     "leaflet": "1.9.4",
     "ngraph.graph": "20.1.2",
     "ngraph.path": "1.6.1",
-    "ws": "^8.21.3"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",
@@ -46,7 +46,8 @@
   },
   "overrides": {
     "@prisma/config": {
-      "deepmerge-ts": "8.0.0"
+      "deepmerge-ts": "8.0.0",
+      "effect": "3.22.1"
     }
   },
   "allowScripts": {
