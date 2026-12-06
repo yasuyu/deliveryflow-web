@@ -150,6 +150,7 @@ let lastSuccessfulRefreshAt = 0;
 let pageIsUnloading = false;
 let pageResumeTimer = null;
 let refreshPromise = null;
+let refreshRevision = 0;
 let offlineQueue = [];
 let offlineQueueFlushing = false;
 let offlineQueueRetryAfter = 0;
@@ -980,19 +981,23 @@ function render() {
 }
 
 async function refresh(options = {}) {
-  if (refreshPromise) {
+  // A confirmed shift end needs a fresh dashboard even if an earlier refresh is still loading scores.
+  if (refreshPromise && !options.afterShiftEnd) {
     realtimeRefreshQueued = true;
     return refreshPromise;
   }
   realtimeRefreshQueued = false;
-  refreshPromise = performRefresh(options);
+  const revision = ++refreshRevision;
+  refreshPromise = performRefresh(options, revision);
   try {
     return await refreshPromise;
   } finally {
-    refreshPromise = null;
-    if (realtimeRefreshQueued && !isLoading) {
-      realtimeRefreshQueued = false;
-      queueMicrotask(() => refresh({ preserveMessage: true }));
+    if (revision === refreshRevision) {
+      refreshPromise = null;
+      if (realtimeRefreshQueued && !isLoading) {
+        realtimeRefreshQueued = false;
+        queueMicrotask(() => refresh({ preserveMessage: true }));
+      }
     }
   }
 }
@@ -1195,7 +1200,7 @@ monthlyAwardsMore.addEventListener('click', () => loadMonthlyAwards(true));
 shiftHistoryMore.addEventListener('click', () => loadShiftHistory(true));
 historicalShiftReload.addEventListener('click', () => { if (selectedShift) loadHistoricalShift(selectedShift.id); });
 
-async function performRefresh({ preserveMessage = false } = {}) {
+async function performRefresh({ preserveMessage = false, afterShiftEnd = false } = {}, revision) {
   if (!driverToken) {
     resetHistory();
     resetShiftHistory();
@@ -1214,6 +1219,7 @@ async function performRefresh({ preserveMessage = false } = {}) {
     const { response, data } = await DeliveryFlowApi.readJson('/api/dashboard', {
       headers: { Authorization: `Bearer ${driverToken}` },
     }, { deadline });
+    if (revision !== refreshRevision) return false;
     if (response.status === 401) {
       disconnectRealtime();
       localStorage.removeItem('deliveryFlowAccessToken');
@@ -1222,7 +1228,7 @@ async function performRefresh({ preserveMessage = false } = {}) {
       postClient.clear();
       hideRequestRetry();
       completedShiftSummary = null;
-      return performRefresh();
+      return performRefresh({}, revision);
     }
     if (!response.ok) throw new Error(`${data.code}: ${data.message}`);
     state = data;
@@ -1231,6 +1237,13 @@ async function performRefresh({ preserveMessage = false } = {}) {
     workflow.classList.remove('hidden');
     if (!mapStartedForSession) mapStartedForSession = deliveryMap.enable();
     render();
+    if (afterShiftEnd && state.driver.status === 'OFFLINE' && completedShiftSummary) {
+      setSheetView('delivery');
+      setBottomSheetState('expanded');
+      // Keep the summary above the fixed action dock, even on short screens.
+      sheetContent.scrollTop += lastShiftSummary.getBoundingClientRect().top
+        - sheetContent.getBoundingClientRect().top;
+    }
     const historyRequestRevision = historyRevision;
     const token = driverToken;
     const authenticatedHeaders = { Authorization: `Bearer ${driverToken}` };
@@ -1239,6 +1252,7 @@ async function performRefresh({ preserveMessage = false } = {}) {
       DeliveryFlowApi.readJson('/api/drivers/me/score', { headers: authenticatedHeaders }, { deadline }),
       DeliveryFlowApi.readJson('/api/drivers/ranking', { headers: authenticatedHeaders }, { deadline }),
     ]);
+    if (revision !== refreshRevision) return false;
     const score = scoreResponse.data;
     const ranking = rankingResponse.data;
     if (!scoreResponse.response.ok) throw new Error(`${score.code}: ${score.message}`);
@@ -1265,6 +1279,7 @@ async function performRefresh({ preserveMessage = false } = {}) {
     }
     return true;
   } catch (error) {
+    if (revision !== refreshRevision) return false;
     const text = `最新の状況を読み込めませんでした。${error.message}`;
     setMessage(text, 'error', 'refresh');
     if (workflow.classList.contains('hidden')) {
@@ -1495,14 +1510,7 @@ async function handleAction(event) {
       }
     }
     pendingActionRetry = null;
-    const refreshed = await refresh({ preserveMessage: true });
-    if (action === 'end' && completedShiftSummary) {
-      setSheetView('delivery');
-      setBottomSheetState('expanded');
-      // Keep the summary above the fixed action dock, even on short screens.
-      sheetContent.scrollTop += lastShiftSummary.getBoundingClientRect().top
-        - sheetContent.getBoundingClientRect().top;
-    }
+    const refreshed = await refresh({ preserveMessage: true, afterShiftEnd: action === 'end' });
     if (['offer', 'accept', 'pickup', 'complete'].includes(action.split(':')[0])) {
       setSheetView('delivery');
     }

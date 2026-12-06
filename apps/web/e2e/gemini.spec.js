@@ -3,6 +3,8 @@ const { test, expect } = require('@playwright/test');
 test('退勤後の実績読込中でもAIボタンを押すと生成中と結果を表示する', async ({ page }, testInfo) => {
   await page.route('https://tile.openstreetmap.org/**', (route) => route.abort());
   let holdScore = false;
+  let trackScoreRequest;
+  const scoreRequested = new Promise((resolve) => { trackScoreRequest = resolve; });
   let releaseScore;
   const scoreGate = new Promise((resolve) => { releaseScore = resolve; });
   let reviews = 0;
@@ -10,7 +12,10 @@ test('退勤後の実績読込中でもAIボタンを押すと生成中と結果
   let releaseReview;
   const reviewGate = new Promise((resolve) => { releaseReview = resolve; });
   await page.route('**/api/drivers/me/score', async (route) => {
-    if (holdScore) await scoreGate;
+    if (holdScore) {
+      trackScoreRequest();
+      await scoreGate;
+    }
     await route.continue();
   });
   await page.route('**/api/shifts/review', async (route) => {
@@ -28,8 +33,10 @@ test('退勤後の実績読込中でもAIボタンを押すと生成中と結果
     await page.getByRole('button', { name: '稼働を開始する', exact: true }).click();
     await expect(page.getByRole('button', { name: '退勤する', exact: true })).toBeEnabled();
     holdScore = true;
+    // Start a background refresh before ending the shift, with its score request still pending.
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await scoreRequested;
     await page.getByRole('button', { name: '退勤する', exact: true }).click();
-    await page.locator('#bottomSheetHandle').press('End');
     await expect(page.locator('#lastShiftSummary')).toBeVisible();
     const button = page.locator('#shiftReviewButton');
     await button.scrollIntoViewIfNeeded();
