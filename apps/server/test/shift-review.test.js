@@ -5,7 +5,9 @@ const summary = { durationSeconds: 5460, completedDeliveries: 3, pointsEarned: 3
 const completed = (text) => ({ candidates: [{ finishReason: 'STOP', content: { parts: [
   { thought: true, text: '内部の思考は表示しない' }, { text },
 ] } }] });
-const configured = (options = {}) => createShiftFeedback({ apiKey: 'test-key', freeTierConfirmed: true, ...options });
+const configured = (options = {}) => createShiftFeedback({
+  apiKey: 'test-key', freeTierConfirmed: true, onFailure: () => {}, ...options,
+});
 
 test('無料の定型振り返りは実績に触れ、0件・短い勤務・長い勤務を扱う', () => {
   const empty = createLocalShiftFeedback({ durationSeconds: 0, completedDeliveries: 0, pointsEarned: 0 });
@@ -76,6 +78,23 @@ for (const status of [401, 429, 500]) {
     assert.equal(calls, 1);
   });
 }
+
+test('Geminiが接続元を拒否した場合は、固定の診断コードだけをログに記録する', async () => {
+  const failures = [];
+  const service = configured({
+    onFailure: (failure) => failures.push(failure),
+    fetchImpl: async () => Response.json({ error: {
+      status: 'FAILED_PRECONDITION',
+      message: 'private provider message with test-key',
+      details: [{ reason: 'LOCATION_UNSUPPORTED', metadata: { private: 'secret' } }],
+    } }, { status: 400 }),
+  });
+  const result = await service.generate(summary);
+  assert.deepEqual(failures, [{ reason: 'location_unsupported', httpStatus: 400 }]);
+  assert.equal(result.status, 'UNAVAILABLE');
+  assert.equal(result.reason, undefined);
+  assert.equal(JSON.stringify(result).includes('test-key'), false);
+});
 
 test('タイムアウトで中断し、例外の秘密情報を返さない', async () => {
   const service = configured({ timeoutMilliseconds: 5, fetchImpl: (_, { signal }) => new Promise((resolve, reject) => {
